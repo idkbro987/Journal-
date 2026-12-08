@@ -56,7 +56,7 @@ h2{font-size:20px;font-weight:800;margin:28px 0 10px}
 .t-side{font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;margin-left:6px;vertical-align:2px;background:var(--bg);color:var(--muted)}
 .t-meta{color:var(--muted);font-size:13px}
 .t-res{text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
-.t-res.pos{color:var(--gain)} .t-res.neg{color:var(--loss)} .t-res.open{color:var(--accent);font-weight:600}
+.t-res.pos{color:var(--gain)} .t-res.neg{color:var(--loss)} .t-res.open{color:var(--accent);font-weight:600} .t-res.skip{color:var(--muted);font-weight:600;font-size:14px}
 .t-r{text-align:right;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 form{display:grid;gap:14px}
 label{display:grid;gap:6px;font-size:14px;font-weight:600}
@@ -145,6 +145,7 @@ nav .add{color:var(--accent)}
         <button type="button" data-v="open" aria-pressed="false">En cours</button>
         <button type="button" data-v="win" aria-pressed="false">Gagnants</button>
         <button type="button" data-v="loss" aria-pressed="false">Perdants</button>
+        <button type="button" data-v="skip" aria-pressed="false">Non déclenchés</button>
       </div>
       <div class="row">
         <select id="fStrategy" aria-label="Filtrer par stratégie"></select>
@@ -171,6 +172,14 @@ nav .add{color:var(--accent)}
           <button type="button" data-v="vente" aria-pressed="false">Vente</button>
         </div>
       </div>
+      <div>
+        <div style="font-size:14px;font-weight:600;margin-bottom:6px">Ordre déclenché ?</div>
+        <div class="seg" id="trig">
+          <button type="button" data-v="oui" aria-pressed="true">Oui</button>
+          <button type="button" data-v="non" aria-pressed="false">Non déclenché</button>
+        </div>
+        <div class="hint" style="font-size:13px;margin-top:6px">« Non déclenché » : ordre limite jamais touché. Le trade est gardé dans ton journal mais ne compte pas dans tes résultats ni dans tes 30 trades.</div>
+      </div>
       <label>Stratégie<select name="strategy" id="strategySel"></select></label>
       <div id="checkWrap">
         <div style="font-size:14px;font-weight:600;margin-bottom:6px">Checklist avant d’entrer</div>
@@ -182,7 +191,7 @@ nav .add{color:var(--accent)}
       </div>
       <div class="row">
         <label>Objectif<input type="text" inputmode="decimal" name="target"></label>
-        <label>Prix de sortie<span class="hint">Vide si le trade est encore ouvert</span><input type="text" inputmode="decimal" name="exit"></label>
+        <label id="exitLbl">Prix de sortie<span class="hint">Vide si le trade est encore ouvert</span><input type="text" inputmode="decimal" name="exit"></label>
       </div>
       <label>Montant risqué (€)<span class="hint">Ce que tu perds si le stop est touché</span><input type="text" inputmode="decimal" name="risk" placeholder="10" required></label>
       <div id="preview" class="preview"></div>
@@ -292,6 +301,7 @@ nav .add{color:var(--accent)}
   }
 
   function calc(t){
+    if (t.skipped) return {r:null, pnl:null, open:false, skipped:true};
     const e = num(t.entry), s = num(t.stop), x = num(t.exit), risk = num(t.risk) || 0;
     if (e === null || s === null || e === s) return {r:null, pnl:null, open: x === null};
     if (x === null) return {r:null, pnl:null, open:true};
@@ -370,8 +380,10 @@ nav .add{color:var(--accent)}
   }
   const segGet = id => $("#"+id+' button[aria-pressed="true"]').dataset.v;
   const segSet = (id,v) => $("#"+id).querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.v === v ? "true" : "false"));
-  segSetup("side", updatePreview); segSetup("plan"); segSetup("emotion");
+  segSetup("side", updatePreview); segSetup("trig", onTrig); segSetup("plan"); segSetup("emotion");
   segSetup("fStatus", v => { filter.status = v; renderList(); });
+
+  function onTrig(){ const sk = segGet("trig") === "non"; $("#exitLbl").hidden = sk; if (sk) form.exit.value = ""; updatePreview(); }
 
   // ---------- formulaire ----------
   const form = $("#form");
@@ -400,7 +412,8 @@ nav .add{color:var(--accent)}
       date: f.get("date"), market: (f.get("market")||"").trim(), side: segGet("side"),
       strategy: f.get("strategy"), entry: f.get("entry"), stop: f.get("stop"), target: f.get("target"),
       exit: f.get("exit"), risk: f.get("risk"), plan: segGet("plan"), emotion: segGet("emotion"), notes: f.get("notes"),
-      checks: boxes.filter(b => b.checked).map(b => b.dataset.rule), rulesTotal: boxes.length
+      checks: boxes.filter(b => b.checked).map(b => b.dataset.rule), rulesTotal: boxes.length,
+      skipped: segGet("trig") === "non"
     };
   }
   function setThumb(src){
@@ -415,7 +428,7 @@ nav .add{color:var(--accent)}
   function resetForm(){
     form.reset();
     form.date.value = new Date().toISOString().slice(0,10);
-    segSet("side","achat"); segSet("plan","oui"); segSet("emotion","Calme");
+    segSet("side","achat"); segSet("trig","oui"); $("#exitLbl").hidden = false; segSet("plan","oui"); segSet("emotion","Calme");
     fillStrategySelect(settings.strategies[0].name);
     renderChecklist([]);
     pendingPhoto = undefined; photoRemoved = false; setThumb(null);
@@ -427,7 +440,7 @@ nav .add{color:var(--accent)}
   }
   async function fillForm(t){
     ["date","market","entry","stop","target","exit","risk","notes"].forEach(k => form[k].value = t[k] ?? "");
-    segSet("side",t.side); segSet("plan",t.plan); segSet("emotion",t.emotion);
+    segSet("side",t.side); segSet("trig", t.skipped ? "non" : "oui"); $("#exitLbl").hidden = !!t.skipped; segSet("plan",t.plan); segSet("emotion",t.emotion);
     fillStrategySelect(t.strategy);
     renderChecklist(t.checks || []);
     pendingPhoto = undefined; photoRemoved = false; setThumb(null);
@@ -470,7 +483,8 @@ nav .add{color:var(--accent)}
           }
         }
         const c = calc(t);
-        if (!c.open && c.r !== null) lines.push("Résultat : <b>" + rfmt(c.r) + "</b>" + (risk ? " soit <b>" + eur(c.pnl) + "</b>" : ""));
+        if (c.skipped) lines.push("Ordre non déclenché : résultat <b>0 €</b>, ne compte pas dans tes stats.");
+        else if (!c.open && c.r !== null) lines.push("Résultat : <b>" + rfmt(c.r) + "</b>" + (risk ? " soit <b>" + eur(c.pnl) + "</b>" : ""));
       }
     }
     $("#preview").innerHTML = lines.join("<br>");
@@ -546,6 +560,7 @@ nav .add{color:var(--accent)}
       if (filter.strategy && t.strategy !== filter.strategy) return false;
       if (filter.market && t.market !== filter.market) return false;
       if (filter.status === "open") return c.open;
+      if (filter.status === "skip") return !!c.skipped;
       if (filter.status === "win") return !c.open && c.r > 0;
       if (filter.status === "loss") return !c.open && c.r !== null && c.r <= 0;
       return true;
@@ -554,13 +569,13 @@ nav .add{color:var(--accent)}
     if (!shown.length) { list.innerHTML = '<div class="empty">Aucun trade ne correspond à ces filtres.</div>'; return; }
     list.innerHTML = shown.map(t => {
       const c = calc(t);
-      const res = c.open ? '<div class="t-res open">En cours</div>' : '<div class="t-res ' + (c.pnl >= 0 ? "pos" : "neg") + '">' + eur(c.pnl) + '</div>';
+      const res = c.skipped ? '<div class="t-res skip">Non déclenché</div>' : c.open ? '<div class="t-res open">En cours</div>' : '<div class="t-res ' + (c.pnl >= 0 ? "pos" : "neg") + '">' + eur(c.pnl) + '</div>';
       const d = t.date ? new Date(t.date + "T12:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short"}) : "";
       const off = t.plan === "non" || (t.rulesTotal && (t.checks||[]).length < t.rulesTotal);
       return '<button class="trade" data-id="' + esc(t.id) + '">' +
         '<div class="t-main">' + esc(t.market) + '<span class="t-side">' + (t.side === "vente" ? "Vente" : "Achat") + '</span>' + (t.hasPhoto ? '<span class="t-photo" aria-label="Capture jointe">📷</span>' : '') + '</div>' + res +
         '<div class="t-meta">' + esc(d) + ', ' + esc(t.strategy) + (off ? ", hors plan" : "") + '</div>' +
-        '<div class="t-r">' + (c.open ? "" : rfmt(c.r)) + '</div></button>';
+        '<div class="t-r">' + (c.open || c.skipped ? "" : rfmt(c.r)) + '</div></button>';
     }).join("");
     list.querySelectorAll(".trade").forEach(b => b.onclick = () => { const t = trades.find(x => x.id === b.dataset.id); editingId = t.id; show("add"); fillForm(t); });
   }
@@ -573,7 +588,7 @@ nav .add{color:var(--accent)}
     const el = $("#total");
     el.textContent = closed.length ? eur(total) : "0 €";
     el.className = "total" + (closed.length ? (total >= 0 ? " pos" : " neg") : "");
-    const open = trades.length - closed.length;
+    const open = trades.filter(t => calc(t).open).length;
     $("#heroSub").textContent = closed.length
       ? closed.length + " trade" + (closed.length > 1 ? "s" : "") + " clôturé" + (closed.length > 1 ? "s" : "") + (open ? ", " + open + " en cours" : "")
       : (open ? open + " trade" + (open > 1 ? "s" : "") + " en cours" : "Aucun trade clôturé pour l’instant");
